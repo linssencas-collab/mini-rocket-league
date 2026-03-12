@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8" />
+<title>Mini Rocket League 3D</title>
+<style>
+body{margin:0;background:#0b1020;color:white;font-family:sans-serif;text-align:center;overflow:hidden}
+#info{position:absolute;top:10px;width:100%;z-index:10}
+</style>
+</head>
+<body>
+<div id="info">Mini Rocket League 3D — Jij: WASD + Shift | Oranje auto = bot</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1020);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 2000);
+camera.position.set(0,180,260);
+camera.lookAt(0,0,0);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(200,300,200);
+scene.add(light);
+scene.add(new THREE.AmbientLight(0xffffff,0.6));
+
+// VELD
+const fieldWidth = 500;
+const fieldDepth = 260;
+
+const fieldGeo = new THREE.PlaneGeometry(fieldWidth,fieldDepth);
+const fieldMat = new THREE.MeshStandardMaterial({color:0x1a2240});
+const field = new THREE.Mesh(fieldGeo,fieldMat);
+field.rotation.x = -Math.PI/2;
+scene.add(field);
+
+// MUREN (doorzichtig)
+const wallHeight = 40;
+
+function createWall(x,z,w,h,d){
+ const g = new THREE.BoxGeometry(w,h,d);
+ const m = new THREE.MeshStandardMaterial({
+  color:0xffffff,
+  transparent:true,
+  opacity:0.25
+ });
+ const wall = new THREE.Mesh(g,m);
+ wall.position.set(x,h/2,z);
+ scene.add(wall);
+}
+
+createWall(0,-fieldDepth/2,fieldWidth,wallHeight,6);
+createWall(0,fieldDepth/2,fieldWidth,wallHeight,6);
+createWall(-fieldWidth/2,0,6,wallHeight,fieldDepth);
+createWall(fieldWidth/2,0,6,wallHeight,fieldDepth);
+
+// DOORZICHTIG DAK
+const roof = new THREE.Mesh(
+ new THREE.PlaneGeometry(fieldWidth,fieldDepth),
+ new THREE.MeshStandardMaterial({color:0x88aaff,transparent:true,opacity:0.35,side:THREE.DoubleSide})
+);
+roof.position.y = wallHeight;
+roof.rotation.x = Math.PI/2;
+scene.add(roof);
+
+// GOALS
+const goalSize = 60;
+
+const goalLeft = new THREE.Mesh(
+ new THREE.BoxGeometry(6,25,goalSize),
+ new THREE.MeshStandardMaterial({color:0xff3333})
+);
+goalLeft.position.set(-fieldWidth/2,12,0);
+scene.add(goalLeft);
+
+const goalRight = new THREE.Mesh(
+ new THREE.BoxGeometry(6,25,goalSize),
+ new THREE.MeshStandardMaterial({color:0x33ff33})
+);
+goalRight.position.set(fieldWidth/2,12,0);
+scene.add(goalRight);
+
+// AUTO MODEL
+function createCar(color){
+ const group = new THREE.Group();
+
+ const body = new THREE.Mesh(
+  new THREE.BoxGeometry(14,4,20),
+  new THREE.MeshStandardMaterial({color})
+ );
+ body.position.y = 4;
+ group.add(body);
+
+ const cabin = new THREE.Mesh(
+  new THREE.BoxGeometry(10,4,10),
+  new THREE.MeshStandardMaterial({color:0x222222})
+ );
+ cabin.position.y = 7;
+ group.add(cabin);
+
+ const wheelGeo = new THREE.CylinderGeometry(2,2,2,16);
+ const wheelMat = new THREE.MeshStandardMaterial({color:0x111111});
+
+ function wheel(x,z){
+  const w = new THREE.Mesh(wheelGeo,wheelMat);
+  w.rotation.z = Math.PI/2;
+  w.position.set(x,2,z);
+  group.add(w);
+ }
+
+ wheel(-6,-7);
+ wheel(6,-7);
+ wheel(-6,7);
+ wheel(6,7);
+
+ scene.add(group);
+ return group;
+}
+
+// ORANJE = BOT
+const botCar = createCar(0xff8800);
+
+// BLAUW = SPELER
+const playerCar = createCar(0x00ffff);
+
+// BAL
+const ball = new THREE.Mesh(
+ new THREE.SphereGeometry(7,32,32),
+ new THREE.MeshStandardMaterial({color:0xffffff})
+);
+scene.add(ball);
+
+let ballVel = new THREE.Vector3();
+let ballVelY = 0;
+const gravity = -0.25;
+const bounce = 0.7;
+
+let botVel = new THREE.Vector3();
+let playerVel = new THREE.Vector3();
+
+const keys = {};
+document.addEventListener('keydown',e=>keys[e.key]=true);
+document.addEventListener('keyup',e=>keys[e.key]=false);
+
+// SPELER BESTURING
+function movePlayer(){
+ if(keys['a']) playerCar.rotation.y += 0.05;
+ if(keys['d']) playerCar.rotation.y -= 0.05;
+
+ let accel = 0;
+ if(keys['w']) accel = 0.35;
+ if(keys['Shift']) accel = 0.7;
+
+ const dir = new THREE.Vector3(Math.sin(playerCar.rotation.y),0,Math.cos(playerCar.rotation.y));
+ playerVel.add(dir.multiplyScalar(accel));
+
+ playerVel.multiplyScalar(0.94);
+ playerCar.position.add(playerVel);
+}
+
+// BOT AI
+function moveBot(){
+ const dir = new THREE.Vector3().subVectors(ball.position, botCar.position);
+ const angleToBall = Math.atan2(dir.x, dir.z);
+
+ let diff = angleToBall - botCar.rotation.y;
+ diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+ botCar.rotation.y += diff * 0.05;
+
+ const forward = new THREE.Vector3(Math.sin(botCar.rotation.y),0,Math.cos(botCar.rotation.y));
+ botVel.add(forward.multiplyScalar(0.25));
+
+ botVel.multiplyScalar(0.94);
+ botCar.position.add(botVel);
+}
+
+// AUTO MUREN
+function carWalls(car,vel){
+ const limitX = fieldWidth/2 - 12;
+ const limitZ = fieldDepth/2 - 12;
+
+ if(car.position.x > limitX){car.position.x = limitX; vel.x *= -0.3;}
+ if(car.position.x < -limitX){car.position.x = -limitX; vel.x *= -0.3;}
+ if(car.position.z > limitZ){car.position.z = limitZ; vel.z *= -0.3;}
+ if(car.position.z < -limitZ){car.position.z = -limitZ; vel.z *= -0.3;}
+}
+
+function carHit(){
+ const dist = botCar.position.distanceTo(playerCar.position);
+ if(dist < 18){
+  const push = new THREE.Vector3().subVectors(playerCar.position,botCar.position).normalize();
+  botVel.add(push.clone().multiplyScalar(-2));
+  playerVel.add(push.multiplyScalar(2));
+ }
+}
+
+function ballHit(car){
+ const dist = car.position.distanceTo(ball.position);
+ if(dist < 16){
+  const push = new THREE.Vector3().subVectors(ball.position,car.position).normalize();
+  ballVel.add(push.multiplyScalar(2));
+ }
+}
+
+function walls(){
+ const limitX = fieldWidth/2 - 10;
+ const limitZ = fieldDepth/2 - 10;
+
+ if(ball.position.z > limitZ || ball.position.z < -limitZ) ballVel.z *= -1;
+
+ if(ball.position.x < -limitX){
+  if(Math.abs(ball.position.z) < goalSize/2){ reset(); }
+  else{ ballVel.x *= -1; }
+ }
+
+ if(ball.position.x > limitX){
+  if(Math.abs(ball.position.z) < goalSize/2){ reset(); }
+  else{ ballVel.x *= -1; }
+ }
+}
+
+// SPAWN RECHT ACHTER BAL
+function reset(){
+ ball.position.set(0,7,0);
+ ballVel.set(0,0,0);
+ ballVelY = 0;
+
+ botCar.position.set(-80,0,0);
+ botCar.rotation.y = 0;
+
+ playerCar.position.set(80,0,0);
+ playerCar.rotation.y = Math.PI;
+
+ botVel.set(0,0,0);
+ playerVel.set(0,0,0);
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+
+ movePlayer();
+ moveBot();
+
+ carWalls(botCar,botVel);
+ carWalls(playerCar,playerVel);
+
+ carHit();
+
+ ballHit(botCar);
+ ballHit(playerCar);
+
+ // ZWAARTEKRACHT
+ ballVelY += gravity;
+
+ ball.position.x += ballVel.x;
+ ball.position.z += ballVel.z;
+ ball.position.y += ballVelY;
+
+ if(ball.position.y < 7){
+  ball.position.y = 7;
+  ballVelY *= -bounce;
+ }
+
+ if(ball.position.y > wallHeight-7){
+  ball.position.y = wallHeight-7;
+  ballVelY *= -bounce;
+ }
+
+ ballVel.multiplyScalar(0.985);
+
+ walls();
+
+ renderer.render(scene,camera);
+}
+
+reset();
+animate();
+
+window.addEventListener('resize',()=>{
+ camera.aspect = window.innerWidth/window.innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+</body>
+</html>
